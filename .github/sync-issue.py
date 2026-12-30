@@ -36,6 +36,7 @@ class Description(HTMLParser):
         self.source_url = source_url
         self.depth = 0
         self.code_depth = 0
+        self.in_adf_wrapper = False
         self.found = False
         self.parts = []
 
@@ -47,6 +48,9 @@ class Description(HTMLParser):
             return
         if tag == "div":
             self.depth += 1
+            if self.depth == 2 and "adf" in dict(attrs).get("class", "").split():
+                self.in_adf_wrapper = True
+                return
         if tag in {"code", "pre"}:
             self.code_depth += 1
         self.handle_startendtag(tag, attrs)
@@ -69,6 +73,9 @@ class Description(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "div" and self.depth:
             self.depth -= 1
+            if self.depth == 1 and self.in_adf_wrapper:
+                self.in_adf_wrapper = False
+                return
         if self.depth:
             if tag in {"code", "pre"}:
                 self.code_depth -= 1
