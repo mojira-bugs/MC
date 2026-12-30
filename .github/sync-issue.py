@@ -18,6 +18,7 @@ PLACEHOLDER_LABEL = "placeholder"
 MIRROR = "https://mojira.dev"
 UPDATE_OVERLAP = timedelta(days=1)
 EPOCH = "1970-01-01T00:00:00+00:00"
+UNSUPPORTED_BODY_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 GITHUB_REFERENCE = re.compile(
     r"(?<![\w@.+/-])@[\w-]+(?:/[\w-]+)?"
     r"|(?<![\w/#])(?:[\w.-]+/[\w.-]+)?#\d+\b"
@@ -168,7 +169,9 @@ def prepare(project, number):
     body = subprocess.run(
         ["pandoc", "-f", "html", "-t", "gfm", "--wrap=none"],
         input="".join(description.parts), capture_output=True, text=True, check=True, timeout=30,
-    ).stdout.strip()
+    ).stdout
+    # GitHub rewrites embedded control characters, making the saved body differ.
+    body = UNSUPPORTED_BODY_CONTROLS.sub("", body).strip()
     source_note = f"> [!NOTE]\n> [View {key} on mojira.dev]({url})"
     body = f"{body}\n\n{source_note}" if body else source_note
     if len(body) > 65536:
