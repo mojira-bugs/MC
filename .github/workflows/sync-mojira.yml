@@ -1,0 +1,59 @@
+name: Sync Mojira issues
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      from:
+        description: First Mojira issue number to refresh (used only with an end number)
+        type: number
+      through:
+        description: Last Mojira issue number (blank runs automatic sync)
+        type: number
+
+concurrency:
+  group: mojira-issue-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  sync:
+    if: github.repository == 'mojira-bugs/MC'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Pandoc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pandoc
+      - name: Restore sync checkpoint
+        if: ${{ !inputs.through }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mojira-mc-checkpoint.json
+          key: mojira-mc-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mojira-mc-v1-
+      - name: Sync issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRST_ISSUE: ${{ inputs.from || '' }}
+          LAST_ISSUE: ${{ inputs.through || '' }}
+        run: |
+          args=(--apply --checkpoint "$RUNNER_TEMP/mojira-mc-checkpoint.json")
+          if [[ -n "$LAST_ISSUE" ]]; then
+            args+=(--from "${FIRST_ISSUE:-1}" --through "$LAST_ISSUE")
+          fi
+          python3 .github/sync-issue.py MC "${args[@]}"
+      - name: Save sync checkpoint
+        if: ${{ !cancelled() && !inputs.through }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mojira-mc-checkpoint.json
+          key: mojira-mc-v1-${{ github.run_id }}-${{ github.run_attempt }}
