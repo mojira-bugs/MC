@@ -162,6 +162,8 @@ def prepare(project, number):
         ["pandoc", "-f", "html", "-t", "gfm", "--wrap=none"],
         input="".join(description.parts), capture_output=True, text=True, check=True, timeout=30,
     ).stdout.strip()
+    source_note = f"> [!NOTE]\n> [View {key} on mojira.dev]({url})"
+    body = f"{body}\n\n{source_note}" if body else source_note
     if len(body) > 65536:
         raise SystemExit("Mojira description exceeds the GitHub issue body limit")
     return {"title": f"[{key}] {source['summary']}", "body": body,
