@@ -18,6 +18,10 @@ PLACEHOLDER_LABEL = "placeholder"
 MIRROR = "https://mojira.dev"
 UPDATE_OVERLAP = timedelta(days=1)
 EPOCH = "1970-01-01T00:00:00+00:00"
+GITHUB_REFERENCE = re.compile(
+    r"(?<![\w@.+/-])@[\w-]+(?:/[\w-]+)?"
+    r"|(?<![\w/#])(?:[\w.-]+/[\w.-]+)?#\d+\b"
+)
 STATES = {"Open": "open", "Reopened": "open", "In Progress": "open",
           "Resolved": "closed", "Closed": "closed"}
 
@@ -31,6 +35,7 @@ class Description(HTMLParser):
         super().__init__(convert_charrefs=False)
         self.source_url = source_url
         self.depth = 0
+        self.code_depth = 0
         self.found = False
         self.parts = []
 
@@ -42,6 +47,8 @@ class Description(HTMLParser):
             return
         if tag == "div":
             self.depth += 1
+        if tag in {"code", "pre"}:
+            self.code_depth += 1
         self.handle_startendtag(tag, attrs)
 
     def handle_startendtag(self, tag, attrs):
@@ -63,11 +70,16 @@ class Description(HTMLParser):
         if tag == "div" and self.depth:
             self.depth -= 1
         if self.depth:
+            if tag in {"code", "pre"}:
+                self.code_depth -= 1
             self.parts.append(f"</{tag}>")
 
     def handle_data(self, data):
-        if self.depth:
-            self.parts.append(data)
+        if not self.depth:
+            return
+        if not self.code_depth:
+            data = GITHUB_REFERENCE.sub(r"<code>\g<0></code>", data)
+        self.parts.append(data)
 
     def handle_entityref(self, name):
         self.handle_data(f"&{name};")
