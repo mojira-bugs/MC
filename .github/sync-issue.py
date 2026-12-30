@@ -96,10 +96,10 @@ class Description(HTMLParser):
         self.handle_data(f"&#{name};")
 
 
-def fetch(url, *, missing_allowed=False):
+def fetch(url, *, missing_allowed=False, decoding_errors="strict"):
     result = subprocess.run(
         ["curl", "-sSL", "--max-time", "30", "--write-out", "\n%{http_code}", url],
-        capture_output=True, text=True, check=True,
+        capture_output=True, encoding="utf-8", errors=decoding_errors, check=True,
     )
     body, status = result.stdout.rsplit("\n", 1)
     if status == "404" and missing_allowed:
@@ -162,7 +162,8 @@ def prepare(project, number):
     if source["key"] != key or source["status"] not in STATES:
         raise SystemExit("Unexpected source issue key or status")
     description = Description(url)
-    description.feed(fetch(url))
+    # Mojira.dev can cut a UTF-8 sequence short in the HTML metadata.
+    description.feed(fetch(url, decoding_errors="replace"))
     description.close()
     if not description.found or description.depth:
         raise SystemExit("Could not extract the Mojira description")
