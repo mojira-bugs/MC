@@ -290,16 +290,22 @@ def sync_issue(repository, project, number, highest, deadline):
     labels = [label["name"] for label in issue["labels"]]
     other_labels = [label for label in labels if label.casefold() != PLACEHOLDER_LABEL]
     has_placeholder_label = len(labels) != len(other_labels)
-    changes = {field: value for field, value in payload.items() if issue.get(field) != value}
+    changes = issue_changes(issue, payload)
     if has_placeholder_label != placeholder:
         changes["labels"] = other_labels + ([PLACEHOLDER_LABEL] if placeholder else [])
     if changes:
         issue = github(repository, f"issues/{number}", deadline, "PATCH", changes)
 
-    if (any(issue.get(field) != value for field, value in payload.items())
+    if (issue_changes(issue, payload)
             or any(label["name"].casefold() == PLACEHOLDER_LABEL for label in issue["labels"]) != placeholder):
         raise SystemExit(f"GitHub #{number} did not match the requested fields")
     print(issue["html_url"], flush=True)
+
+
+def issue_changes(issue, payload):
+    # GitHub represents an empty issue body as null.
+    current = {**issue, "body": issue.get("body") or ""}
+    return {field: value for field, value in payload.items() if current.get(field) != value}
 
 
 def save_checkpoint(path, state):
