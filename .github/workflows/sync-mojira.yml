@@ -1,6 +1,12 @@
 name: Sync Mojira issues
 
 on:
+  workflow_call:
+    inputs:
+      from:
+        type: number
+      through:
+        type: number
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
@@ -22,12 +28,18 @@ permissions:
 
 jobs:
   sync:
-    if: github.repository == 'mojira-bugs/MC'
+    if: github.repository_owner == 'mojira-bugs'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
+      - name: Identify Mojira project
+        run: |
+          project="${GITHUB_REPOSITORY#*/}"
+          printf 'PROJECT=%s\nCHECKPOINT_PREFIX=mojira-%s\n' "${project^^}" "${project,,}" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: mojira-bugs/MC
+          ref: ${{ github.repository == 'mojira-bugs/MC' && github.sha || 'refs/heads/main' }}
           persist-credentials: false
       - name: Install Pandoc
         run: |
@@ -37,23 +49,23 @@ jobs:
         if: ${{ !inputs.through }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/mojira-mc-checkpoint.json
-          key: mojira-mc-v1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: mojira-mc-v1-
+          path: ${{ runner.temp }}/${{ env.CHECKPOINT_PREFIX }}-checkpoint.json
+          key: ${{ env.CHECKPOINT_PREFIX }}-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ env.CHECKPOINT_PREFIX }}-v1-
       - name: Sync issues
         env:
           GH_TOKEN: ${{ github.token }}
           FIRST_ISSUE: ${{ inputs.from || '' }}
           LAST_ISSUE: ${{ inputs.through || '' }}
         run: |
-          args=(--apply --checkpoint "$RUNNER_TEMP/mojira-mc-checkpoint.json")
+          args=(--apply --checkpoint "$RUNNER_TEMP/$CHECKPOINT_PREFIX-checkpoint.json")
           if [[ -n "$LAST_ISSUE" ]]; then
             args+=(--from "${FIRST_ISSUE:-1}" --through "$LAST_ISSUE")
           fi
-          python3 .github/sync-issue.py MC "${args[@]}"
+          python3 .github/sync-issue.py "$PROJECT" "${args[@]}"
       - name: Save sync checkpoint
         if: ${{ !cancelled() && !inputs.through }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/mojira-mc-checkpoint.json
-          key: mojira-mc-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/${{ env.CHECKPOINT_PREFIX }}-checkpoint.json
+          key: ${{ env.CHECKPOINT_PREFIX }}-v1-${{ github.run_id }}-${{ github.run_attempt }}
