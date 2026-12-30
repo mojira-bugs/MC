@@ -31,6 +31,10 @@ class PauseSync(Exception):
     pass
 
 
+class UncertainGitHubResponse(PauseSync):
+    pass
+
+
 class Description(HTMLParser):
     def __init__(self, source_url):
         super().__init__(convert_charrefs=False)
@@ -113,24 +117,41 @@ def github(repository, path, deadline, method="GET", payload=None, *, missing_al
     command = ["gh", "api", "--include", "-X", method, f"repos/{repository}/{path}"]
     if payload is not None:
         command.extend(["--input", "-"])
+    retries = 0
     while True:
-        result = subprocess.run(
-            command, input=json.dumps(payload) if payload is not None else None,
-            capture_output=True, text=True, timeout=30,
-        )
-        headers, _, body = result.stdout.partition("\n\n")
-        if result.returncode == 0:
-            if method != "GET":
-                time.sleep(1)
-            return json.loads(body)
+        try:
+            result = subprocess.run(
+                command, input=json.dumps(payload) if payload is not None else None,
+                capture_output=True, text=True, timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            result = None
+        headers, _, body = result.stdout.partition("\n\n") if result else ("", "", "")
+        message = result.stderr.strip() if result else "request timed out"
+        status = headers.splitlines()[0].split()[1] if headers.startswith("HTTP/") else ""
+        if result and result.returncode == 0:
+            try:
+                response = json.loads(body)
+            except json.JSONDecodeError:
+                message = "invalid JSON response"
+            else:
+                if method != "GET":
+                    time.sleep(1)
+                return response
+        if (result is None or result.returncode == 0 or status in {"500", "502", "503", "504"}
+                or "unexpected end of json input" in message.lower()
+                or message.lower() == "eof"):
+            if method == "POST" or retries == 2 or time.monotonic() + 35 >= deadline:
+                raise UncertainGitHubResponse(f"GitHub {method} {path}: {message or status}")
+            retries += 1
+            time.sleep(2 ** retries)
+            continue
         fields = dict(
             (name.lower(), value.strip())
             for line in headers.splitlines()[1:]
             if ":" in line
             for name, value in [line.split(":", 1)]
         )
-        message = result.stderr.strip()
-        status = headers.splitlines()[0].split()[1] if headers.startswith("HTTP/") else ""
         if status == "404" and missing_allowed:
             return None
         if status not in {"403", "429"} or not (
@@ -295,7 +316,12 @@ def sync_issue(repository, project, number, highest, deadline):
         creation = {"title": payload["title"], "body": payload["body"]}
         if placeholder:
             creation["labels"] = [PLACEHOLDER_LABEL]
-        issue = github(repository, "issues", deadline, "POST", creation)
+        try:
+            issue = github(repository, "issues", deadline, "POST", creation)
+        except UncertainGitHubResponse as error:
+            issue = github(repository, f"issues/{number}", deadline, missing_allowed=True)
+            if issue is None:
+                raise PauseSync(f"{error}. GitHub #{number} was not found. The next run will resume here.") from error
     verify_identity(issue, project, number)
 
     labels = [label["name"] for label in issue["labels"]]
