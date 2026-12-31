@@ -8,7 +8,7 @@ on:
       through:
         type: number
   schedule:
-    - cron: '23 3 * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       from:
